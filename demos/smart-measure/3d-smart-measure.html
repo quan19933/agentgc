@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>智能测距 3D Demo · 选物体不选点</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#000;color:#fff;height:100vh;display:flex;flex-direction:column}
+header{background:rgba(30,30,30,.95);padding:12px 20px;display:flex;align-items:center;gap:16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+header h1{font-size:16px;font-weight:600}
+.badge{background:#007aff;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px}
+.container{flex:1;display:flex;min-height:0}
+.canvas-wrap{flex:1;position:relative;overflow:hidden}
+#three-canvas{display:block;width:100%;height:100%}
+.sidebar{width:320px;background:rgba(30,30,30,.95);padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;backdrop-filter:blur(10px)}
+.panel{background:rgba(255,255,255,.08);border-radius:8px;padding:12px}
+.panel h3{font-size:12px;color:#a1a1a6;font-weight:500;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px}
+.step{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;color:#a1a1a6}
+.step .num{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex-shrink:0}
+.step.active{color:#fff}
+.step.active .num{background:#007aff;color:#fff}
+.step.done{color:#34c759}
+.step.done .num{background:#34c759;color:#fff}
+.info{font-size:13px;line-height:1.6}
+.info .label{color:#a1a1a6}
+.info .value{color:#fff;font-weight:600}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mode-btn{padding:8px 6px;border:1px solid rgba(255,255,255,.2);background:transparent;color:#fff;border-radius:6px;font-size:12px;cursor:pointer;transition:all .15s}
+.mode-btn:hover{background:rgba(255,255,255,.1)}
+.mode-btn.active{background:#007aff;border-color:#007aff}
+.result{background:linear-gradient(135deg,#007aff,#5856d6);padding:16px;border-radius:8px;text-align:center}
+.result .num{font-size:30px;font-weight:700}
+.result .unit{font-size:13px;opacity:.8}
+.result .label2{font-size:11px;opacity:.7;text-transform:uppercase;margin-top:4px;letter-spacing:1px}
+button.reset{padding:8px 16px;background:#ff3b30;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;width:100%}
+.tip{font-size:12px;color:#a1a1a6;padding:8px;background:rgba(255,255,255,.05);border-radius:6px;border-left:3px solid #ffcc00;line-height:1.5}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#a1a1a6}
+.legend .s{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;pointer-events:none;backdrop-filter:blur(10px)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎯 智能测距 · 3D 场景</h1>
+  <span class="badge">选物体不选点</span>
+  <span style="color:#a1a1a6;font-size:12px;margin-left:auto">点击物体 A → 再点击物体 B → 自动测距</span>
+</header>
+<div class="container">
+  <div class="canvas-wrap">
+    <div id="three-canvas"></div>
+    <div class="hint">🖱 点击物体选中 | 拖拽旋转视角 | 滚轮缩放</div>
+  </div>
+  <div class="sidebar">
+    <div class="panel">
+      <h3>操作步骤</h3>
+      <div class="step active" id="s3d1"><span class="num">1</span>点击选择物体 A</div>
+      <div class="step" id="s3d2"><span class="num">2</span>点击选择物体 B</div>
+      <div class="step" id="s3d3"><span class="num">3</span>切换测量方式</div>
+    </div>
+    <div class="panel">
+      <h3>当前选择</h3>
+      <div class="info">
+        <div><span class="label">物体 A：</span><span class="value" id="objA3">—</span></div>
+        <div><span class="label">物体 B：</span><span class="value" id="objB3">—</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>测量方式</h3>
+      <div class="modes">
+        <button class="mode-btn active" data-m="nearest">最近距离</button>
+        <button class="mode-btn" data-m="horizontal">水平距离</button>
+        <button class="mode-btn" data-m="vertical">垂直距离</button>
+        <button class="mode-btn" data-m="center">中心到中心</button>
+      </div>
+    </div>
+    <div class="result" id="r3" style="display:none">
+      <div class="label2" id="rl3">最近距离</div>
+      <div><span class="num" id="d3">—</span><span class="unit"> mm</span></div>
+    </div>
+    <div class="tip">💡 点击物体而非空间点。系统自动计算几何关系，避免 3D 透视中点不准的问题。</div>
+    <button class="reset" onclick="rs3()">重置选择</button>
+    <div class="legend">
+      <span><span class="s" style="background:#34c759"></span>选中A</span>
+      <span><span class="s" style="background:#ff9500"></span>选中B</span>
+    </div>
+  </div>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer,CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const wrap=document.getElementById('three-canvas');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x1a1a1e);
+const camera=new THREE.PerspectiveCamera(50,wrap.clientWidth/wrap.clientHeight,.1,100);
+camera.position.set(12,10,14);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(wrap.clientWidth,wrap.clientHeight);
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled=true;
+wrap.appendChild(renderer.domElement);
+const lr=new CSS2DRenderer();
+lr.setSize(wrap.clientWidth,wrap.clientHeight);
+lr.domElement.style.position='absolute';lr.domElement.style.top='0';lr.domElement.style.pointerEvents='none';
+wrap.appendChild(lr.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=.08;
+controls.target.set(2.5,1.5,2);
+controls.maxPolarAngle=Math.PI/2.2;
+
+// 灯光
+const amb=new THREE.AmbientLight(0x404060,.6);
+scene.add(amb);
+const d=new THREE.DirectionalLight(0xffffff,1.8);
+d.position.set(8,12,6);d.castShadow=true;
+const d2=new THREE.DirectionalLight(0x8888ff,.4);
+d2.position.set(-4,6,-4);
+scene.add(d);scene.add(d2);
+const he=new THREE.HemisphereLight(0x8dbfff,0x445566,.6);
+scene.add(he);
+// 房间（单位：米，对应到 mm 显示时 ×1000）
+const ROOM_W=6,ROOM_D=4.5,ROOM_H=2.8;
+
+// 地板
+const floor=new THREE.Mesh(
+  new THREE.PlaneGeometry(ROOM_W,ROOM_D),
+  new THREE.MeshStandardMaterial({color:0xf0e6d6,roughness:.8})
+);
+floor.rotation.x=-Math.PI/2;
+floor.position.set(ROOM_W/2,0,ROOM_D/2);
+floor.receiveShadow=true;
+scene.add(floor);
+
+// 墙
+function makeWall(w,h,d,x,y,z,c=0xe8e2d8){
+  const m=new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    new THREE.MeshStandardMaterial({color:c,roughness:.9})
+  );
+  m.position.set(x,y,z);m.receiveShadow=true;return m;
+}
+const walls=[
+  {mesh:makeWall(ROOM_W,ROOM_H,.12,ROOM_W/2,ROOM_H/2,-.06),name:'北墙',id:'wall_n'},
+  {mesh:makeWall(ROOM_W,ROOM_H,.12,ROOM_W/2,ROOM_H/2,ROOM_D+.06),name:'南墙',id:'wall_s'},
+  {mesh:makeWall(.12,ROOM_H,ROOM_D,-.06,ROOM_H/2,ROOM_D/2),name:'西墙',id:'wall_w'},
+  {mesh:makeWall(.12,ROOM_H,ROOM_D,ROOM_W+.06,ROOM_H/2,ROOM_D/2),name:'东墙',id:'wall_e'}
+];
+walls.forEach(w=>{scene.add(w.mesh);w.mesh.userData={id:w.id,name:w.name,isWall:true};});
+
+// 家具
+function makeBox(w,h,d,x,y,z,color,name,id){
+  const m=new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    new THREE.MeshStandardMaterial({color,roughness:.5,metalness:.1})
+  );
+  m.position.set(x+w/2,y+h/2,z+d/2);
+  m.castShadow=true;m.receiveShadow=true;
+  m.userData={id,name,baseColor:color,w,h,d};
+  // 边线
+  const edges=new THREE.EdgesGeometry(m.geometry);
+  const line=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0x333333,transparent:true,opacity:.4}));
+  m.add(line);
+  scene.add(m);
+  return m;
+}
+const items=[
+  makeBox(1.2,.4,.35,.6,2.4,.05,0xcae3ff,'吊柜1','cab1'),
+  makeBox(1.5,.4,.35,2.4,2.4,.05,0xcae3ff,'吊柜2','cab2'),
+  makeBox(.7,1.8,.7,4.4,0,.05,0xffe5cc,'冰箱','fridge'),
+  makeBox(1.6,.75,.9,1.8,0,1.8,0xd4e8d4,'餐桌','table'),
+  makeBox(2.4,.85,.9,.6,0,3.3,0xe8d4ff,'沙发','sofa'),
+  makeBox(1.5,.5,.5,3.8,0,3.7,0xffe5cc,'电视柜','tv')
+];
+
+// 选择体（用 box helper 增强可点击）
+const selectables=[...items,...walls.map(w=>w.mesh)];
+
+let selA=null,selB=null,mode='nearest';
+const hoverColor=new THREE.Color(0x007aff);
+const aColor=new THREE.Color(0x34c759);
+const bColor=new THREE.Color(0xff9500);
+const hoverMat={};
+
+function setHighlight(mesh,kind){
+  if(!mesh)return;
+  if(kind==='A'){mesh.material.emissive=aColor.clone().multiplyScalar(.6);}
+  else if(kind==='B'){mesh.material.emissive=bColor.clone().multiplyScalar(.6);}
+  else if(kind==='hover'){mesh.material.emissive=hoverColor.clone().multiplyScalar(.4);}
+  else{mesh.material.emissive=new THREE.Color(0,0,0);}
+}
+
+// 射线拾取
+const raycaster=new THREE.Raycaster();
+const mouse=new THREE.Vector2();
+let hovered=null;
+renderer.domElement.addEventListener('mousemove',e=>{
+  const rect=renderer.domElement.getBoundingClientRect();
+  mouse.x=((e.clientX-rect.left)/rect.width)*2-1;
+  mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;
+  raycaster.setFromCamera(mouse,camera);
+  const hit=raycaster.intersectObjects(selectables,false)[0];
+  const m=hit?hit.object:null;
+  if(m!==hovered){
+    if(hovered&&hovered!==getMesh(selA)&&hovered!==getMesh(selB)){setHighlight(hovered,null);}
+    hovered=m;
+    if(m&&m!==getMesh(selA)&&m!==getMesh(selB)){setHighlight(m,'hover');}
+    renderer.domElement.style.cursor=m?'pointer':'default';
+  }
+});
+
+function getMesh(id){return id?selectables.find(o=>o.userData.id===id):null;}
+
+renderer.domElement.addEventListener('click',e=>{
+  if(!hovered)return;
+  const id=hovered.userData.id;
+  if(!selA){selA=id;}
+  else if(!selB){
+    if(id===selA){selA=null;setHighlight(hovered,'hover');}
+    else{selB=id;}
+  }
+  else{
+    // 重新开始
+    setHighlight(getMesh(selA),null);
+    setHighlight(getMesh(selB),null);
+    selA=id;selB=null;
+    clearMeasureViz();
+  }
+  refreshHighlights();
+  updateMeasure();
+  updateSteps();
+});
+
+function refreshHighlights(){
+  selectables.forEach(o=>{
+    if(o.userData.id===selA)setHighlight(o,'A');
+    else if(o.userData.id===selB)setHighlight(o,'B');
+    else if(o===hovered)setHighlight(o,'hover');
+    else setHighlight(o,null);
+  });
+}
+// 测量可视化
+let measureLine=null,measureLabel=null,measureP1=null,measureP2=null;
+function clearMeasureViz(){
+  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine=null;}
+  if(measureLabel){scene.remove(measureLabel);measureLabel=null;}
+  if(measureP1){scene.remove(measureP1);measureP1=null;}
+  if(measureP2){scene.remove(measureP2);measureP2=null;}
+  document.getElementById('r3').style.display='none';
+}
+
+function getBox(mesh){
+  const b=new THREE.Box3().setFromObject(mesh,true);
+  return b;
+}
+
+// 矩形/盒子智能测量
+function measure3D(a,b,m){
+  const ba=getBox(a),bb=getBox(b);
+  const ca=ba.getCenter(new THREE.Vector3());
+  const cb=bb.getCenter(new THREE.Vector3());
+  let p1,p2,label;
+  if(m==='nearest'){
+    label='最近距离';
+    // 在 a 和 b 的 box 上分别取最接近对方的点
+    p1=new THREE.Vector3(
+      Math.max(ba.min.x,Math.min(cb.x,ba.max.x)),
+      Math.max(ba.min.y,Math.min(cb.y,ba.max.y)),
+      Math.max(ba.min.z,Math.min(cb.z,ba.max.z))
+    );
+    p2=new THREE.Vector3(
+      Math.max(bb.min.x,Math.min(p1.x,bb.max.x)),
+      Math.max(bb.min.y,Math.min(p1.y,bb.max.y)),
+      Math.max(bb.min.z,Math.min(p1.z,bb.max.z))
+    );
+    // 再迭代一次提升精度
+    p1=new THREE.Vector3(
+      Math.max(ba.min.x,Math.min(p2.x,ba.max.x)),
+      Math.max(ba.min.y,Math.min(p2.y,ba.max.y)),
+      Math.max(ba.min.z,Math.min(p2.z,ba.max.z))
+    );
+  }
+  else if(m==='horizontal'){
+    label='水平距离 (XZ)';
+    const y=(ca.y+cb.y)/2;
+    p1=new THREE.Vector3(ca.x,y,ca.z);
+    p2=new THREE.Vector3(cb.x,y,cb.z);
+  }
+  else if(m==='vertical'){
+    label='垂直距离 (Y)';
+    const x=(ca.x+cb.x)/2,z=(ca.z+cb.z)/2;
+    p1=new THREE.Vector3(x,ca.y,z);
+    p2=new THREE.Vector3(x,cb.y,z);
+  }
+  else{
+    label='中心到中心';
+    p1=ca;p2=cb;
+  }
+  const d=p1.distanceTo(p2)*1000; // m -> mm
+  return {p1,p2,d,label};
+}
+
+function updateMeasure(){
+  clearMeasureViz();
+  if(!selA||!selB)return;
+  const r=measure3D(getMesh(selA),getMesh(selB),mode);
+  // 虚线
+  const mat=new THREE.LineDashedMaterial({color:0xff3b30,linewidth:2,dashSize:.08,gapSize:.05});
+  const geo=new THREE.BufferGeometry().setFromPoints([r.p1,r.p2]);
+  measureLine=new THREE.Line(geo,mat);
+  measureLine.computeLineDistances();
+  scene.add(measureLine);
+  // 端点小球
+  const sphereMat=new THREE.MeshBasicMaterial({color:0xff3b30});
+  const sphereGeo=new THREE.SphereGeometry(.04,16,16);
+  measureP1=new THREE.Mesh(sphereGeo,sphereMat);measureP1.position.copy(r.p1);
+  measureP2=new THREE.Mesh(sphereGeo,sphereMat);measureP2.position.copy(r.p2);
+  scene.add(measureP1);scene.add(measureP2);
+  // 数字标签
+  const div=document.createElement('div');
+  div.style.cssText='background:#fff;color:#ff3b30;padding:4px 10px;border-radius:12px;font-weight:bold;font-size:13px;border:2px solid #ff3b30;box-shadow:0 2px 8px rgba(0,0,0,.3);font-family:-apple-system,sans-serif';
+  div.textContent=Math.round(r.d)+' mm';
+  measureLabel=new CSS2DObject(div);
+  measureLabel.position.set((r.p1.x+r.p2.x)/2,(r.p1.y+r.p2.y)/2,(r.p1.z+r.p2.z)/2);
+  scene.add(measureLabel);
+  // sidebar
+  document.getElementById('r3').style.display='block';
+  document.getElementById('d3').textContent=Math.round(r.d);
+  document.getElementById('rl3').textContent=r.label;
+}
+
+function updateSteps(){
+  document.querySelectorAll('.step').forEach(s=>{s.classList.remove('active','done');});
+  document.getElementById('objA3').textContent=selA?getMesh(selA).userData.name:'—';
+  document.getElementById('objB3').textContent=selB?getMesh(selB).userData.name:'—';
+  if(!selA)document.getElementById('s3d1').classList.add('active');
+  else if(!selB){document.getElementById('s3d1').classList.add('done');document.getElementById('s3d2').classList.add('active');}
+  else{document.getElementById('s3d1').classList.add('done');document.getElementById('s3d2').classList.add('done');document.getElementById('s3d3').classList.add('active');}
+}
+
+document.querySelectorAll('.mode-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    mode=b.dataset.m;
+    document.querySelectorAll('.mode-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    updateMeasure();
+  });
+});
+
+window.rs3=function(){
+  setHighlight(getMesh(selA),null);
+  setHighlight(getMesh(selB),null);
+  selA=null;selB=null;
+  clearMeasureViz();
+  updateSteps();
+};
+
+window.addEventListener('resize',()=>{
+  camera.aspect=wrap.clientWidth/wrap.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(wrap.clientWidth,wrap.clientHeight);
+  lr.setSize(wrap.clientWidth,wrap.clientHeight);
+});
+
+function animate(){
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene,camera);
+  lr.render(scene,camera);
+}
+animate();
+updateSteps();
+</script>
+</body>
+</html>

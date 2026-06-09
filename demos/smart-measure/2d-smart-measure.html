@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>智能测距 2D Demo · 选物体不选点</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f5f7;color:#1d1d1f;height:100vh;display:flex;flex-direction:column}
+header{background:#fff;padding:12px 20px;border-bottom:1px solid #e5e5ea;display:flex;align-items:center;gap:16px}
+header h1{font-size:16px;font-weight:600}
+.badge{background:#007aff;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px}
+.container{flex:1;display:flex;min-height:0}
+.canvas-wrap{flex:1;position:relative;background:#fafafc;overflow:hidden}
+canvas{display:block;cursor:pointer}
+.sidebar{width:320px;background:#fff;border-left:1px solid #e5e5ea;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.panel{background:#f5f5f7;border-radius:8px;padding:12px}
+.panel h3{font-size:12px;color:#86868b;font-weight:500;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px}
+.step{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px}
+.step .num{width:22px;height:22px;border-radius:50%;background:#e5e5ea;color:#86868b;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex-shrink:0}
+.step.active .num{background:#007aff;color:#fff}
+.step.done .num{background:#34c759;color:#fff}
+.info{font-size:13px;line-height:1.6}
+.info .label{color:#86868b}
+.info .value{color:#1d1d1f;font-weight:600}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mode-btn{padding:8px 6px;border:1px solid #d2d2d7;background:#fff;border-radius:6px;font-size:12px;cursor:pointer;transition:all .15s}
+.mode-btn:hover{background:#f5f5f7}
+.mode-btn.active{background:#007aff;color:#fff;border-color:#007aff}
+.result{background:linear-gradient(135deg,#007aff,#5856d6);color:#fff;padding:16px;border-radius:8px;text-align:center}
+.result .num{font-size:32px;font-weight:700}
+.result .unit{font-size:14px;opacity:.8}
+.result .label2{font-size:11px;opacity:.7;text-transform:uppercase;margin-top:4px;letter-spacing:1px}
+button.reset{padding:8px 16px;background:#ff3b30;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;width:100%}
+.tip{font-size:12px;color:#86868b;padding:8px;background:#fff9e6;border-radius:6px;border-left:3px solid #ffcc00;line-height:1.5}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:#86868b}
+.legend .dot{width:12px;height:12px;border-radius:2px;display:inline-block;margin-right:4px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎯 智能测距 · 2D 顶视图</h1>
+  <span class="badge">选物体不选点</span>
+  <span style="color:#86868b;font-size:12px;margin-left:auto">点选两个物体即可自动测量</span>
+</header>
+<div class="container">
+  <div class="canvas-wrap"><canvas id="canvas"></canvas></div>
+  <div class="sidebar">
+    <div class="panel">
+      <h3>操作步骤</h3>
+      <div class="step active" id="step1"><span class="num">1</span>选择第一个物体</div>
+      <div class="step" id="step2"><span class="num">2</span>选择第二个物体</div>
+      <div class="step" id="step3"><span class="num">3</span>切换测量方式</div>
+    </div>
+    <div class="panel">
+      <h3>当前选择</h3>
+      <div class="info">
+        <div><span class="label">物体 A：</span><span class="value" id="objA">—</span></div>
+        <div><span class="label">物体 B：</span><span class="value" id="objB">—</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>测量方式</h3>
+      <div class="modes">
+        <button class="mode-btn active" data-mode="nearest">最近距离</button>
+        <button class="mode-btn" data-mode="horizontal">水平距离</button>
+        <button class="mode-btn" data-mode="vertical">垂直距离</button>
+        <button class="mode-btn" data-mode="center">中心到中心</button>
+      </div>
+    </div>
+    <div class="result" id="result" style="display:none">
+      <div class="label2" id="resultLabel">最近距离</div>
+      <div><span class="num" id="distance">—</span><span class="unit"> mm</span></div>
+    </div>
+    <div class="tip">💡 <strong>核心理念：</strong>点击物体，不点击空间点。系统自动计算几何关系，避开"点不准"的痛点。</div>
+    <button class="reset" onclick="resetSelection()">重置选择</button>
+    <div class="legend">
+      <span><span class="dot" style="background:#cae3ff"></span>家具</span>
+      <span><span class="dot" style="background:#666"></span>墙体</span>
+      <span><span class="dot" style="background:#34c759"></span>选中A</span>
+      <span><span class="dot" style="background:#ff9500"></span>选中B</span>
+    </div>
+  </div>
+</div>
+<script>
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const DPR=window.devicePixelRatio||1;
+const SCALE=0.13;
+const SCENE_W=6000,SCENE_H=4740;
+
+const objects=[
+  {id:'wall_n',type:'wall',name:'北墙',x:0,y:0,w:6000,h:240,color:'#888'},
+  {id:'wall_s',type:'wall',name:'南墙',x:0,y:4500,w:6000,h:240,color:'#888'},
+  {id:'wall_w',type:'wall',name:'西墙',x:0,y:0,w:240,h:4740,color:'#888'},
+  {id:'wall_e',type:'wall',name:'东墙',x:5760,y:0,w:240,h:4740,color:'#888'},
+  {id:'cab1',type:'cabinet',name:'吊柜1',x:600,y:240,w:1200,h:400,color:'#cae3ff'},
+  {id:'cab2',type:'cabinet',name:'吊柜2',x:2400,y:240,w:1500,h:400,color:'#cae3ff'},
+  {id:'fridge',type:'appliance',name:'冰箱',x:4400,y:240,w:700,h:700,color:'#ffe5cc'},
+  {id:'table',type:'furniture',name:'餐桌',x:1800,y:1800,w:1600,h:900,color:'#d4e8d4'},
+  {id:'sofa',type:'furniture',name:'沙发',x:600,y:3300,w:2400,h:900,color:'#e8d4ff'},
+  {id:'tv',type:'appliance',name:'电视柜',x:3800,y:3700,w:1500,h:500,color:'#ffe5cc'}
+];
+
+let selA=null,selB=null,mode='nearest',hovered=null;
+
+function resize(){
+  const wrap=document.querySelector('.canvas-wrap');
+  const w=wrap.clientWidth,h=wrap.clientHeight;
+  canvas.width=w*DPR;canvas.height=h*DPR;
+  canvas.style.width=w+'px';canvas.style.height=h+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  draw();
+}
+window.addEventListener('resize',resize);
+
+function getOffset(){
+  const w=canvas.width/DPR,h=canvas.height/DPR;
+  return {x:(w-SCENE_W*SCALE)/2,y:(h-SCENE_H*SCALE)/2};
+}
+function toScreen(x,y){const o=getOffset();return [o.x+x*SCALE,o.y+y*SCALE];}
+function toScene(px,py){const o=getOffset();return [(px-o.x)/SCALE,(py-o.y)/SCALE];}
+
+function findHit(px,py){
+  const [sx,sy]=toScene(px,py);
+  let wallHit=null;
+  for(let i=objects.length-1;i>=0;i--){
+    const o=objects[i];
+    if(sx>=o.x&&sx<=o.x+o.w&&sy>=o.y&&sy<=o.y+o.h){
+      if(o.type==='wall'){if(!wallHit)wallHit=o;}
+      else return o;
+    }
+  }
+  return wallHit;
+}
+
+function drawObj(o){
+  const [x,y]=toScreen(o.x,o.y);
+  const w=o.w*SCALE,h=o.h*SCALE;
+  const isA=selA===o.id,isB=selB===o.id,isH=hovered===o.id;
+  ctx.fillStyle=o.color;
+  ctx.fillRect(x,y,w,h);
+  if(isA){ctx.strokeStyle='#34c759';ctx.lineWidth=3;}
+  else if(isB){ctx.strokeStyle='#ff9500';ctx.lineWidth=3;}
+  else if(isH){ctx.strokeStyle='#007aff';ctx.lineWidth=2;}
+  else{ctx.strokeStyle='#aaa';ctx.lineWidth=1;}
+  ctx.strokeRect(x,y,w,h);
+  if(o.type!=='wall'&&w>40){
+    ctx.fillStyle='#1d1d1f';ctx.font='11px sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(o.name,x+w/2,y+h/2);
+  }
+}
+// 计算两个矩形之间的距离测量
+function measure(a,b,m){
+  const aL=a.x,aR=a.x+a.w,aT=a.y,aB=a.y+a.h;
+  const bL=b.x,bR=b.x+b.w,bT=b.y,bB=b.y+b.h;
+  const aCx=(aL+aR)/2,aCy=(aT+aB)/2;
+  const bCx=(bL+bR)/2,bCy=(bT+bB)/2;
+  let p1,p2,label;
+  if(m==='nearest'){
+    label='最近距离';
+    const overlapX=aR>=bL&&bR>=aL;
+    const overlapY=aB>=bT&&bB>=aT;
+    if(overlapX&&overlapY){p1=[aCx,aCy];p2=[bCx,bCy];}
+    else if(overlapX){
+      const cx=Math.max(Math.max(aL,bL),Math.min(aR,bR));
+      const cx2=Math.min(cx,(Math.min(aR,bR)+Math.max(aL,bL))/2);
+      p1=[cx2,aT<bT?aB:aT];p2=[cx2,aT<bT?bT:bB];
+    }
+    else if(overlapY){
+      const cy=Math.min((Math.min(aB,bB)+Math.max(aT,bT))/2,Math.min(aB,bB));
+      p1=[aL<bL?aR:aL,cy];p2=[aL<bL?bL:bR,cy];
+    }
+    else{
+      // 角对角
+      p1=[aL<bL?aR:aL,aT<bT?aB:aT];
+      p2=[aL<bL?bL:bR,aT<bT?bT:bB];
+    }
+  }
+  else if(m==='horizontal'){
+    label='水平距离';
+    const y=(aCy+bCy)/2;
+    if(aR<bL){p1=[aR,y];p2=[bL,y];}
+    else if(bR<aL){p1=[aL,y];p2=[bR,y];}
+    else{p1=[aCx,y];p2=[bCx,y];}
+  }
+  else if(m==='vertical'){
+    label='垂直距离';
+    const x=(aCx+bCx)/2;
+    if(aB<bT){p1=[x,aB];p2=[x,bT];}
+    else if(bB<aT){p1=[x,aT];p2=[x,bB];}
+    else{p1=[x,aCy];p2=[x,bCy];}
+  }
+  else{
+    label='中心到中心';
+    p1=[aCx,aCy];p2=[bCx,bCy];
+  }
+  const d=Math.hypot(p1[0]-p2[0],p1[1]-p2[1]);
+  return {p1,p2,d,label};
+}
+
+function drawMeasure(){
+  if(!selA||!selB)return;
+  const a=objects.find(o=>o.id===selA);
+  const b=objects.find(o=>o.id===selB);
+  const r=measure(a,b,mode);
+  const [x1,y1]=toScreen(r.p1[0],r.p1[1]);
+  const [x2,y2]=toScreen(r.p2[0],r.p2[1]);
+  // 虚线
+  ctx.save();
+  ctx.strokeStyle='#ff3b30';
+  ctx.lineWidth=2;
+  ctx.setLineDash([6,4]);
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+  ctx.setLineDash([]);
+  // 端点
+  ctx.fillStyle='#ff3b30';
+  ctx.beginPath();ctx.arc(x1,y1,5,0,Math.PI*2);ctx.fill();
+  ctx.beginPath();ctx.arc(x2,y2,5,0,Math.PI*2);ctx.fill();
+  // 数字
+  const mx=(x1+x2)/2,my=(y1+y2)/2;
+  const text=Math.round(r.d)+' mm';
+  ctx.font='bold 14px sans-serif';
+  const tw=ctx.measureText(text).width;
+  ctx.fillStyle='#fff';
+  ctx.strokeStyle='#ff3b30';
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  ctx.roundRect(mx-tw/2-8,my-12,tw+16,24,12);
+  ctx.fill();ctx.stroke();
+  ctx.fillStyle='#ff3b30';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(text,mx,my);
+  ctx.restore();
+  // 更新 sidebar
+  document.getElementById('result').style.display='block';
+  document.getElementById('distance').textContent=Math.round(r.d);
+  document.getElementById('resultLabel').textContent=r.label;
+}
+
+function draw(){
+  ctx.fillStyle='#fafafc';
+  ctx.fillRect(0,0,canvas.width/DPR,canvas.height/DPR);
+  // 网格
+  ctx.strokeStyle='#ececef';
+  ctx.lineWidth=1;
+  const off=getOffset();
+  for(let i=0;i<=SCENE_W;i+=500){
+    const [x]=toScreen(i,0);
+    ctx.beginPath();ctx.moveTo(x,off.y);ctx.lineTo(x,off.y+SCENE_H*SCALE);ctx.stroke();
+  }
+  for(let j=0;j<=SCENE_H;j+=500){
+    const [,y]=toScreen(0,j);
+    ctx.beginPath();ctx.moveTo(off.x,y);ctx.lineTo(off.x+SCENE_W*SCALE,y);ctx.stroke();
+  }
+  objects.forEach(drawObj);
+  drawMeasure();
+}
+function updateSteps(){
+  document.querySelectorAll('.step').forEach(s=>{s.classList.remove('active','done');});
+  document.getElementById('objA').textContent=selA?objects.find(o=>o.id===selA).name:'—';
+  document.getElementById('objB').textContent=selB?objects.find(o=>o.id===selB).name:'—';
+  if(!selA){document.getElementById('step1').classList.add('active');}
+  else if(!selB){document.getElementById('step1').classList.add('done');document.getElementById('step2').classList.add('active');}
+  else{document.getElementById('step1').classList.add('done');document.getElementById('step2').classList.add('done');document.getElementById('step3').classList.add('active');}
+}
+
+canvas.addEventListener('click',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const px=e.clientX-rect.left,py=e.clientY-rect.top;
+  const hit=findHit(px,py);
+  if(!hit)return;
+  if(!selA){selA=hit.id;}
+  else if(!selB){
+    if(hit.id===selA){selA=null;}
+    else{selB=hit.id;}
+  }
+  else{
+    // 第三次点：重新开始
+    selA=hit.id;selB=null;
+    document.getElementById('result').style.display='none';
+  }
+  updateSteps();
+  draw();
+});
+
+canvas.addEventListener('mousemove',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const hit=findHit(e.clientX-rect.left,e.clientY-rect.top);
+  const id=hit?hit.id:null;
+  if(id!==hovered){hovered=id;draw();}
+  canvas.style.cursor=hit?'pointer':'default';
+});
+
+document.querySelectorAll('.mode-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    mode=b.dataset.mode;
+    document.querySelectorAll('.mode-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    draw();
+  });
+});
+
+function resetSelection(){
+  selA=null;selB=null;
+  document.getElementById('result').style.display='none';
+  updateSteps();draw();
+}
+
+// polyfill roundRect
+if(!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){
+    this.beginPath();
+    this.moveTo(x+r,y);
+    this.lineTo(x+w-r,y);this.quadraticCurveTo(x+w,y,x+w,y+r);
+    this.lineTo(x+w,y+h-r);this.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+    this.lineTo(x+r,y+h);this.quadraticCurveTo(x,y+h,x,y+h-r);
+    this.lineTo(x,y+r);this.quadraticCurveTo(x,y,x+r,y);
+    this.closePath();
+  };
+}
+
+resize();
+updateSteps();
+</script>
+</body>
+</html>
